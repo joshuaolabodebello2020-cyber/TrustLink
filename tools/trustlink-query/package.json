@@ -1,0 +1,20 @@
+{
+  "name": "trustlink-query",
+  "version": "1.0.0",
+  "description": "Read-only CLI for querying a live TrustLink contract — no secret key required",
+  "type": "module",
+  "bin": {
+    "trustlink-query": "./trustlink-query.mjs"
+  },
+  "scripts": {
+    "start": "node trustlink-query.mjs"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "^12.0.0"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": ["stellar", "soroban", "trustlink", "attestation", "cli"],
+  "license": "MIT"
+}

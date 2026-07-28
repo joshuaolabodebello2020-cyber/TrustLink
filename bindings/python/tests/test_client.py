@@ -235,3 +235,171 @@ class TestParityWithHasValidClaim:
         """has_any_claim and has_all_claims are accessible on TrustLinkClient."""
         assert callable(getattr(TrustLinkClient, "has_any_claim", None))
         assert callable(getattr(TrustLinkClient, "has_all_claims", None))
+
+
+# ── bulk_add_to_whitelist (sync) ──────────────────────────────────────────────
+
+ISSUER_SECRET = "SCZANGBA5RLMPI7JMOWBATPACTUAL5TrustLinkTestIssuers123456789"
+SUBJECT_A = "GDXLKEY5TR4IDEVSTRYUNYY3DPXQKQNSTDJ7HIVNFTJYQHOZXB7CRQME"
+SUBJECT_B = "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN"
+
+
+class TestBulkAddToWhitelist:
+    """Tests for TrustLinkClient.bulk_add_to_whitelist (sync)."""
+
+    def test_calls_invoke_with_correct_contract_method(self, client):
+        """bulk_add_to_whitelist calls _invoke with 'bulk_add_to_whitelist'."""
+        with patch.object(client, "_invoke", return_value=None) as mock_invoke:
+            with patch("trustlink.client.Keypair") as mock_kp:
+                mock_kp.from_secret.return_value.public_key = SUBJECT_A
+                client.bulk_add_to_whitelist(ISSUER_SECRET, [SUBJECT_A, SUBJECT_B])
+        mock_invoke.assert_called_once()
+        call_args = mock_invoke.call_args[0]
+        assert call_args[0] == ISSUER_SECRET
+        assert call_args[1] == "bulk_add_to_whitelist"
+
+    def test_passes_issuer_address_as_first_contract_arg(self, client):
+        """The issuer's public key is encoded as the first contract arg."""
+        with patch.object(client, "_invoke", return_value=None) as mock_invoke:
+            with patch("trustlink.client.Keypair") as mock_kp:
+                mock_kp.from_secret.return_value.public_key = SUBJECT_A
+                client.bulk_add_to_whitelist(ISSUER_SECRET, [SUBJECT_B])
+        call_args = mock_invoke.call_args[0]
+        # args[2] is the issuer addr SCVal (index 0 of contract args)
+        from stellar_sdk import xdr
+        assert call_args[2].type == xdr.SCValType.SC_VAL_TYPE_ADDRESS
+
+    def test_passes_subjects_as_vec_addr(self, client):
+        """Subject list is encoded as a SC_VAL_TYPE_VEC of addresses."""
+        with patch.object(client, "_invoke", return_value=None) as mock_invoke:
+            with patch("trustlink.client.Keypair") as mock_kp:
+                mock_kp.from_secret.return_value.public_key = SUBJECT_A
+                client.bulk_add_to_whitelist(ISSUER_SECRET, [SUBJECT_A, SUBJECT_B])
+        call_args = mock_invoke.call_args[0]
+        from stellar_sdk import xdr
+        # args[3] is the subjects vec
+        subjects_val = call_args[3]
+        assert subjects_val.type == xdr.SCValType.SC_VAL_TYPE_VEC
+        assert len(subjects_val.vec) == 2
+
+    def test_whitelists_multiple_subjects_in_one_call(self, client):
+        """A list with three subjects results in exactly one _invoke call."""
+        subjects = [SUBJECT_A, SUBJECT_B, SUBJECT_A]  # duplicates are contract's responsibility
+        with patch.object(client, "_invoke", return_value=None) as mock_invoke:
+            with patch("trustlink.client.Keypair") as mock_kp:
+                mock_kp.from_secret.return_value.public_key = SUBJECT_A
+                client.bulk_add_to_whitelist(ISSUER_SECRET, subjects)
+        assert mock_invoke.call_count == 1, "bulk op must not call _invoke more than once"
+
+    def test_empty_subjects_list_still_invokes_contract(self, client):
+        """Empty list delegates to the contract (no client-side short-circuit)."""
+        with patch.object(client, "_invoke", return_value=None) as mock_invoke:
+            with patch("trustlink.client.Keypair") as mock_kp:
+                mock_kp.from_secret.return_value.public_key = SUBJECT_A
+                client.bulk_add_to_whitelist(ISSUER_SECRET, [])
+        mock_invoke.assert_called_once()
+
+    def test_raises_on_non_list_subjects(self, client):
+        from trustlink import TrustLinkError
+        with pytest.raises(TrustLinkError, match="subjects must be a list"):
+            client.bulk_add_to_whitelist(ISSUER_SECRET, SUBJECT_A)  # type: ignore
+
+    def test_raises_on_empty_string_in_subjects(self, client):
+        from trustlink import TrustLinkError
+        with pytest.raises(TrustLinkError, match="non-empty string address"):
+            client.bulk_add_to_whitelist(ISSUER_SECRET, [SUBJECT_A, ""])
+
+    def test_raises_on_non_string_item_in_subjects(self, client):
+        from trustlink import TrustLinkError
+        with pytest.raises(TrustLinkError, match="non-empty string address"):
+            client.bulk_add_to_whitelist(ISSUER_SECRET, [SUBJECT_A, 42])  # type: ignore
+
+    def test_raises_on_none_item_in_subjects(self, client):
+        from trustlink import TrustLinkError
+        with pytest.raises(TrustLinkError, match="non-empty string address"):
+            client.bulk_add_to_whitelist(ISSUER_SECRET, [None])  # type: ignore
+
+    def test_propagates_invoke_error(self, client):
+        from trustlink import TrustLinkError
+        with patch.object(client, "_invoke", side_effect=TrustLinkError("tx failed")):
+            with patch("trustlink.client.Keypair") as mock_kp:
+                mock_kp.from_secret.return_value.public_key = SUBJECT_A
+                with pytest.raises(TrustLinkError, match="tx failed"):
+                    client.bulk_add_to_whitelist(ISSUER_SECRET, [SUBJECT_A])
+
+    def test_method_is_accessible_on_class(self):
+        """bulk_add_to_whitelist is exposed on TrustLinkClient."""
+        assert callable(getattr(TrustLinkClient, "bulk_add_to_whitelist", None))
+
+
+# ── bulk_add_to_whitelist (async) ─────────────────────────────────────────────
+
+class TestAsyncBulkAddToWhitelist:
+    """Tests for AsyncTrustLinkClient.bulk_add_to_whitelist."""
+
+    @pytest.fixture
+    def async_client(self):
+        from trustlink import AsyncTrustLinkClient
+        return AsyncTrustLinkClient(contract_id=CONTRACT_ID, rpc_url=RPC_URL)
+
+    @pytest.mark.asyncio
+    async def test_calls_invoke_with_correct_contract_method(self, async_client):
+        with patch.object(async_client, "_invoke", return_value=None) as mock_invoke:
+            with patch("trustlink.async_client.Keypair") as mock_kp:
+                mock_kp.from_secret.return_value.public_key = SUBJECT_A
+                await async_client.bulk_add_to_whitelist(ISSUER_SECRET, [SUBJECT_A, SUBJECT_B])
+        mock_invoke.assert_called_once()
+        call_args = mock_invoke.call_args[0]
+        assert call_args[0] == ISSUER_SECRET
+        assert call_args[1] == "bulk_add_to_whitelist"
+
+    @pytest.mark.asyncio
+    async def test_whitelists_multiple_subjects_in_one_call(self, async_client):
+        with patch.object(async_client, "_invoke", return_value=None) as mock_invoke:
+            with patch("trustlink.async_client.Keypair") as mock_kp:
+                mock_kp.from_secret.return_value.public_key = SUBJECT_A
+                await async_client.bulk_add_to_whitelist(ISSUER_SECRET, [SUBJECT_A, SUBJECT_B])
+        assert mock_invoke.call_count == 1
+
+    @pytest.mark.asyncio
+    async def test_passes_subjects_as_vec_addr(self, async_client):
+        with patch.object(async_client, "_invoke", return_value=None) as mock_invoke:
+            with patch("trustlink.async_client.Keypair") as mock_kp:
+                mock_kp.from_secret.return_value.public_key = SUBJECT_A
+                await async_client.bulk_add_to_whitelist(ISSUER_SECRET, [SUBJECT_A, SUBJECT_B])
+        call_args = mock_invoke.call_args[0]
+        from stellar_sdk import xdr
+        subjects_val = call_args[3]
+        assert subjects_val.type == xdr.SCValType.SC_VAL_TYPE_VEC
+        assert len(subjects_val.vec) == 2
+
+    @pytest.mark.asyncio
+    async def test_raises_on_non_list_subjects(self, async_client):
+        from trustlink import TrustLinkError
+        with pytest.raises(TrustLinkError, match="subjects must be a list"):
+            await async_client.bulk_add_to_whitelist(ISSUER_SECRET, SUBJECT_A)  # type: ignore
+
+    @pytest.mark.asyncio
+    async def test_raises_on_empty_string_in_subjects(self, async_client):
+        from trustlink import TrustLinkError
+        with pytest.raises(TrustLinkError, match="non-empty string address"):
+            await async_client.bulk_add_to_whitelist(ISSUER_SECRET, [SUBJECT_A, ""])
+
+    @pytest.mark.asyncio
+    async def test_raises_on_none_in_subjects(self, async_client):
+        from trustlink import TrustLinkError
+        with pytest.raises(TrustLinkError, match="non-empty string address"):
+            await async_client.bulk_add_to_whitelist(ISSUER_SECRET, [None])  # type: ignore
+
+    @pytest.mark.asyncio
+    async def test_propagates_invoke_error(self, async_client):
+        from trustlink import TrustLinkError
+        with patch.object(async_client, "_invoke", side_effect=TrustLinkError("network error")):
+            with patch("trustlink.async_client.Keypair") as mock_kp:
+                mock_kp.from_secret.return_value.public_key = SUBJECT_A
+                with pytest.raises(TrustLinkError, match="network error"):
+                    await async_client.bulk_add_to_whitelist(ISSUER_SECRET, [SUBJECT_A])
+
+    def test_method_is_accessible_on_class(self):
+        from trustlink import AsyncTrustLinkClient
+        assert callable(getattr(AsyncTrustLinkClient, "bulk_add_to_whitelist", None))
