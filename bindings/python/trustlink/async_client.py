@@ -241,6 +241,35 @@ class AsyncTrustLinkClient:
             _base.sc_str(proposal_id),
         )
 
+    async def bulk_add_to_whitelist(
+        self, issuer_secret: str, subjects: List[str]
+    ) -> None:
+        """Add multiple subjects to issuer's whitelist in a single contract call.
+
+        Equivalent to calling add_to_whitelist for each subject individually, but
+        uses the contract's native bulk operation for better efficiency.
+
+        Args:
+            issuer_secret: Issuer secret key
+            subjects: List of subject addresses to whitelist
+
+        Raises:
+            TrustLinkError: If subjects is not a list or contains invalid entries
+        """
+        from .types import TrustLinkError as _TrustLinkError
+        if not isinstance(subjects, list):
+            raise _TrustLinkError("subjects must be a list")
+        for s in subjects:
+            if not isinstance(s, str) or not s:
+                raise _TrustLinkError("Each subject must be a non-empty string address")
+        issuer_addr = Keypair.from_secret(issuer_secret).public_key
+        await self._invoke(
+            issuer_secret,
+            "bulk_add_to_whitelist",
+            _base.sc_addr(issuer_addr),
+            _base.sc_vec_addr(subjects),
+        )
+
     # ─── Internal Helpers ──────────────────────────────────────────────────────
 
     async def _simulate(self, method: str, *args: Any) -> Any:
